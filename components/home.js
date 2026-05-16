@@ -62,12 +62,16 @@ export default function Home() {
 
           <div className="grid gap-12 sm:gap-16 md:grid-cols-2">
             {featured.map((p, i) => (
-              <Reveal key={p.slug} delay={i * 0.08}>
+              <Reveal
+                key={p.slug}
+                delay={i * 0.08}
+                className={i % 2 === 1 ? "md:mt-16" : ""}
+              >
                 <Link href={`/work/${p.slug}`} className="group block">
                   <div
                     className={`relative overflow-hidden bg-shadow ${
                       i % 3 === 1 ? "aspect-[4/5]" : "aspect-[4/3]"
-                    } ${i % 2 === 1 ? "md:translate-y-12" : ""}`}
+                    }`}
                   >
                     <Image
                       src={p.cover}
