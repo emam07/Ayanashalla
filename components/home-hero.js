@@ -4,13 +4,21 @@ import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 
 const VIDEOS = ["/hero-1.mp4", "/hero-2.mp4"];
-const HOLD_MS = 15000; // how long each video stays at full opacity
-const FADE_MS = 2400; // crossfade duration
+// How long both videos are visible together at the swap (seconds).
+// The crossfade begins this far before the active video's natural end.
+const FADE_S = 2.0;
 
 export default function HomeHero({ featured }) {
   const [active, setActive] = useState(0);
   const refs = useRef([]);
+  const activeRef = useRef(0);
 
+  // Keep an up-to-date ref so the timeupdate handler doesn't see stale state
+  useEffect(() => {
+    activeRef.current = active;
+  }, [active]);
+
+  // Start the first video on mount (autoplay attr would start both)
   useEffect(() => {
     const reduce = window.matchMedia(
       "(prefers-reduced-motion: reduce)"
@@ -19,34 +27,68 @@ export default function HomeHero({ featured }) {
       refs.current.forEach((v) => v?.pause());
       return;
     }
-    const id = setInterval(() => {
-      setActive((prev) => (prev + 1) % VIDEOS.length);
-    }, HOLD_MS);
-    return () => clearInterval(id);
+    refs.current[0]?.play().catch(() => {});
   }, []);
+
+  // After the crossfade completes, pause + rewind the now-hidden video so
+  // it's ready to play cleanly the next time it becomes active.
+  useEffect(() => {
+    const t = setTimeout(
+      () => {
+        VIDEOS.forEach((_, i) => {
+          if (i !== active) {
+            const v = refs.current[i];
+            if (v) {
+              v.pause();
+              v.currentTime = 0;
+            }
+          }
+        });
+      },
+      FADE_S * 1000 + 200
+    );
+    return () => clearTimeout(t);
+  }, [active]);
+
+  // Watch the active video; when it's ~FADE_S from its end, kick off the next
+  // one and flip `active` so framer-motion starts the opacity crossfade.
+  const handleTimeUpdate = (i) => () => {
+    if (activeRef.current !== i) return;
+    const v = refs.current[i];
+    if (!v || !v.duration || Number.isNaN(v.duration)) return;
+    const remaining = v.duration - v.currentTime;
+    if (remaining > 0 && remaining <= FADE_S) {
+      const next = (i + 1) % VIDEOS.length;
+      const nextV = refs.current[next];
+      if (nextV && nextV.paused) {
+        nextV.currentTime = 0;
+        nextV.play().catch(() => {});
+      }
+      activeRef.current = next; // mark immediately to prevent re-fire
+      setActive(next);
+    }
+  };
 
   return (
     <section className="relative min-h-screen w-full overflow-hidden bg-ink text-bone">
-      {/* Hero videos — crossfade between /hero-1.mp4 and /hero-2.mp4.
-          Drop both files into /public/ to enable.
-          Until they exist, the poster image is shown as a static fallback. */}
+      {/* Hero videos. Each plays through in full, then crossfades to the next
+          over the last FADE_S seconds. /public/hero-1.mp4 + /hero-2.mp4. */}
       {VIDEOS.map((src, i) => (
         <motion.video
           key={src}
           ref={(el) => {
             refs.current[i] = el;
           }}
-          autoPlay
           muted
-          loop
           playsInline
-          preload="metadata"
+          preload="auto"
           poster="https://picsum.photos/seed/ayaana-hero/2400/1600?grayscale"
           className="absolute inset-0 h-full w-full object-cover"
           aria-hidden="true"
           initial={{ opacity: i === 0 ? 0.55 : 0 }}
           animate={{ opacity: active === i ? 0.55 : 0 }}
-          transition={{ duration: FADE_MS / 1000, ease: "easeInOut" }}
+          transition={{ duration: FADE_S, ease: [0.4, 0, 0.2, 1] }}
+          onTimeUpdate={handleTimeUpdate(i)}
         >
           <source src={src} type="video/mp4" />
         </motion.video>
